@@ -1,0 +1,83 @@
+pcall(function()
+	local Players = game:GetService("Players")
+	local UIS = game:GetService("UserInputService")
+	local CoreGui = game:GetService("CoreGui")
+	local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+	local LP = Players.LocalPlayer
+	local Mouse = LP:GetMouse()
+
+	local COMMAND_PREFIX = "bang "
+	local MAX_FOV = 250
+	local COOLDOWN = 0.25
+	local lastSent = 0
+
+	local function getSilentAimTarget()
+		local Cam = workspace.CurrentCamera
+		if not Cam then return nil end
+
+		local mousePos = UIS:GetMouseLocation()
+		local center = Vector2.new(Cam.ViewportSize.X * 0.5, Cam.ViewportSize.Y * 0.5)
+		local bestPlayer, bestScore = nil, math.huge
+
+		for _, plr in ipairs(Players:GetPlayers()) do
+			if plr ~= LP and plr.Character then
+				local root = plr.Character:FindFirstChild("HumanoidRootPart")
+				local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+
+				if root and hum and hum.Health > 0 then
+					local screenPt, visible = Cam:WorldToViewportPoint(root.Position)
+					if visible and screenPt.Z > 0 then
+						local pt2D = Vector2.new(screenPt.X, screenPt.Y)
+						local dist2D = math.min((pt2D - mousePos).Magnitude, (pt2D - center).Magnitude)
+						local dist3D = (Mouse and Mouse.Hit) and ((root.Position - Mouse.Hit.Position).Magnitude * 0.35) or 0
+						local score = dist2D + dist3D
+
+						if dist2D <= MAX_FOV and score < bestScore then
+							bestScore = score
+							bestPlayer = plr
+						end
+					end
+				end
+			end
+		end
+
+		return bestPlayer
+	end
+
+	local function sendBangCommand(targetPlayer)
+		if not targetPlayer then return end
+		local now = os.clock()
+		if now - lastSent < COOLDOWN then return end
+		lastSent = now
+
+		local cmdText = COMMAND_PREFIX .. '"' .. targetPlayer.Name .. '"'
+
+		for _, obj in ipairs(ReplicatedStorage:GetDescendants()) do
+			if obj:IsA("RemoteEvent") then
+				local lower = string.lower(obj.Name)
+				if not string.find(lower, "chat") and (string.find(lower, "cmd") or string.find(lower, "command") or string.find(lower, "exec") or string.find(lower, "admin")) then
+					pcall(function() obj:FireServer(cmdText) end)
+				end
+			elseif obj:IsA("RemoteFunction") then
+				local lower = string.lower(obj.Name)
+				if not string.find(lower, "chat") and (string.find(lower, "cmd") or string.find(lower, "command") or string.find(lower, "exec") or string.find(lower, "admin")) then
+					pcall(function() obj:InvokeServer(cmdText) end)
+				end
+			end
+		end
+	end
+
+	local parentGui = gethui and gethui() or (pcall(function() return CoreGui:FindFirstChildOfClass("Folder") end) and CoreGui) or LP:WaitForChild("PlayerGui")
+	local oldGui = parentGui:FindFirstChild("BangTargetGui")
+	if oldGui then oldGui:Destroy() end
+
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "BangTargetGui"
+	gui.ResetOnSpawn = false
+	gui.Parent = parentGui
+
+	local btn = Instance.new("TextButton")
+	btn.Name = "BangBtn"
+	btn.Size = UDim2.new(0, 96, 0, 40)
+	btn.Position = U
